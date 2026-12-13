@@ -18,61 +18,29 @@
     <link rel="icon" href="/icon-192-v2.png" type="image/png" sizes="192x192" />
     <link rel="apple-touch-icon" href="/apple-touch-icon-v2.png" sizes="180x180" />
     <title>&#33590;&#33590;&#26426;</title>
-    <style>
-      html,
-      body,
-      #root {
-        min-height: 100dvh !important;
-        height: auto !important;
-        overflow-y: auto !important;
-        overflow-x: hidden !important;
-        touch-action: pan-y !important;
-        -webkit-overflow-scrolling: touch !important;
-      }
-
-      /* 解除全屏锁死和横向/纵向截断，允许内部容器上下滑动 */
-      #root > div {
-        min-height: 100dvh !important;
-        height: auto !important;
-        max-height: none !important;
-        overflow: visible !important;
-      }
-
-      #root * {
-        touch-action: auto !important;
-      }
-            <style>
-      html,
-      body,
-      #root {
-        min-height: 100dvh !important;
-        height: auto !important;
-        overflow-y: auto !important;
-        overflow-x: hidden !important;
-        touch-action: pan-y !important;
-        -webkit-overflow-scrolling: touch !important;
-      }
-
-      /* 1. 给页面最底部强制留出空间，防止被手机底部栏或悬浮按钮盖住 */
-      body {
-        padding-bottom: calc(80px + env(safe-area-inset-bottom)) !important;
-        box-sizing: border-box !important;
-      }
-
-      /* 2. 解除内部容器写死的 100vh 锁死高度和纵向裁剪 */
-      #root div,
-      #root main,
-      #root section {
-        max-height: none !important;
-      }
-
-      #root > div {
-        min-height: 100dvh !important;
-        height: auto !important;
-        overflow: visible !important;
-      }
-
-      #root * {
-        touch-action: auto !important;
-      }
-    </style>
+   <!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#ffffff" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="&#33590;&#33590;&#26426;" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-touch-fullscreen" content="yes" />
+    <meta name="format-detection" content="telephone=no" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/icon-v2.svg" type="image/svg+xml" />
+    <link rel="icon" href="/icon-192-v2.png" type="image/png" sizes="192x192" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon-v2.png" sizes="180x180" />
+    <title>&#33590;&#33590;&#26426;</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
