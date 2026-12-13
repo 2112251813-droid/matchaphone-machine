@@ -41,10 +41,39 @@
       #root * {
         touch-action: auto !important;
       }
+        <style>
+      html,
+      body,
+      #root {
+        min-height: 100dvh !important;
+        height: auto !important;
+        overflow-y: auto !important;
+        overflow-x: hidden !important;
+        touch-action: pan-y !important;
+        -webkit-overflow-scrolling: touch !important;
+      }
+
+      /* 1. 给页面最底部强制留出空间，防止被手机底部栏或悬浮按钮盖住 */
+      body {
+        padding-bottom: calc(80px + env(safe-area-inset-bottom)) !important;
+        box-sizing: border-box !important;
+      }
+
+      /* 2. 解除内部容器写死的 100vh 锁死高度和纵向裁剪 */
+      #root div,
+      #root main,
+      #root section {
+        max-height: none !important;
+      }
+
+      #root > div {
+        min-height: 100dvh !important;
+        height: auto !important;
+        overflow: visible !important;
+      }
+
+      #root * {
+        touch-action: auto !important;
+      }
     </style>
-  </head>
-  <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
-  </body>
-</html>
+
