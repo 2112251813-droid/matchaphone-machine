@@ -37,6 +37,11 @@ type DragRuntime={
   origin:DesktopArrangement;preview:DesktopArrangement;target:DragTarget;baseAppearance:AppearanceSettings;
 };
 type TextEditorBindings={active:TextEditState|null;start:(field:WidgetEditField,value:string)=>void;change:(value:string)=>void;commit:()=>Promise<void>;cancel:()=>void};
+type FooterDragState={pointerId:number;startY:number;startOffset:number;moved:boolean};
+
+const DOCK_OFFSET_STORAGE_KEY="chacha:dock-offset-y";
+const DOCK_OFFSET_MIN=-280;
+const DOCK_OFFSET_MAX=120;
 
 function sourceUrl(source:AppearanceSource|undefined,assets:ImageAsset[]){return source?.type==="asset"?assets.find(asset=>asset.id===source.value)?.data:source?.type==="url"?source.value:undefined}
 const imageFields=new Set<WidgetEditField>(["topBackground","sideImage","bottomImageOne","bottomImageTwo","bottomImageThree","profileStatus.image"]);
@@ -44,18 +49,23 @@ const clamp=(value:number,min:number,max:number)=>Math.min(max,Math.max(min,valu
 const stopPointer=(event:React.PointerEvent)=>event.stopPropagation();
 const targetKey=(target:DragTarget)=>target?target.kind+":"+(target.kind==="dock"?target.index:target.page+":"+target.x+":"+target.y):"none";
 const arrangementsEqual=(a:DesktopArrangement,b:DesktopArrangement)=>JSON.stringify(a.dock)===JSON.stringify(b.dock)&&JSON.stringify(a.items)===JSON.stringify(b.items);
+const readSavedDockOffset=()=>{try{const raw=localStorage.getItem(DOCK_OFFSET_STORAGE_KEY);const parsed=raw===null?0:Number(raw);return Number.isFinite(parsed)?clamp(parsed,DOCK_OFFSET_MIN,DOCK_OFFSET_MAX):0}catch{return 0}};
+const writeSavedDockOffset=(value:number)=>{try{localStorage.setItem(DOCK_OFFSET_STORAGE_KEY,String(clamp(value,DOCK_OFFSET_MIN,DOCK_OFFSET_MAX)))}catch{/* optional */}};
 
 export default function Home(){
   const nav=useNavigate(),{appearance,imageAssets,messages,feedPosts,memoryExtractionBatches,reload}=useStore();
   const [page,setPage]=useState(0),[editing,setEditing]=useState(false),[draftArrangement,setDraftArrangement]=useState<DesktopArrangement|null>(null);
   const [dragOverlay,setDragOverlay]=useState<DragOverlayState|null>(null),[dragTarget,setDragTarget]=useState<DragTarget>(null),[dragPageCount,setDragPageCount]=useState(0),[dragError,setDragError]=useState("");
   const [textEdit,setTextEdit]=useState<TextEditState|null>(null),[imageTools,setImageTools]=useState<ImageToolState|null>(null);
-  const hold=useRef<number|null>(null),pageSwipe=useRef<PageSwipe|null>(null),suppressOpen=useRef(false),pageRef=useRef(0),dragRuntimeRef=useRef<DragRuntime|null>(null),pressedAppRef=useRef<HTMLElement|null>(null),draftRef=useRef<DesktopArrangement|null>(null),flipRectsRef=useRef<Map<string,DOMRect>|null>(null);
+  const [dockOffsetY,setDockOffsetY]=useState<number>(()=>readSavedDockOffset());
+  const hold=useRef<number|null>(null),pageSwipe=useRef<PageSwipe|null>(null),suppressOpen=useRef(false),pageRef=useRef(0),dragRuntimeRef=useRef<DragRuntime|null>(null),pressedAppRef=useRef<HTMLElement|null>(null),draftRef=useRef<DesktopArrangement|null>(null),flipRectsRef=useRef|null>(null),footerDragRef=useRef<FooterDragState|null>(null),dockOffsetRef=useRef(dockOffsetY);
   const homeRef=useRef<HTMLDivElement>(null),desktopRef=useRef<HTMLDivElement>(null),footerRef=useRef<HTMLDivElement>(null),dotsRef=useRef<HTMLDivElement>(null),dockRef=useRef<HTMLDivElement>(null),dragOverlayRef=useRef<HTMLDivElement>(null),imageToolsRef=useRef<HTMLDivElement>(null),fileRef=useRef<HTMLInputElement>(null),cameraRef=useRef<HTMLInputElement>(null);
   const apps=useMemo(()=>new Map(DESKTOP_APPS.map(app=>[app.id,app])),[]);
 
   useEffect(()=>{pageRef.current=page},[page]);
   useEffect(()=>{draftRef.current=draftArrangement},[draftArrangement]);
+  useEffect(()=>{dockOffsetRef.current=dockOffsetY},[dockOffsetY]);
+
   useLayoutEffect(()=>{
     if(!imageTools||!homeRef.current||!imageToolsRef.current)return;
     let frame=0;
@@ -63,7 +73,7 @@ export default function Home(){
       const home=homeRef.current,tools=imageToolsRef.current;if(!home||!tools)return;
       const homeRect=home.getBoundingClientRect(),toolsRect=tools.getBoundingClientRect(),scroll=tools.querySelector<HTMLElement>(".widget-image-tools-scroll"),margin=8,gap=8,width=Math.min(toolsRect.width,Math.max(0,homeRect.width-margin*2)),naturalHeight=(scroll?.scrollHeight??tools.scrollHeight)+2;
       const {x,y,placement,arrowX,maxHeight}=placeFloatingToolbar({viewportWidth:homeRect.width,viewportHeight:homeRect.height,anchorX:imageTools.anchorX,anchorTop:imageTools.anchorTop,anchorBottom:imageTools.anchorBottom,toolbarWidth:width,toolbarHeight:naturalHeight,margin,gap});
-      setImageTools(current=>!current||current.itemId!==imageTools.itemId||current.field!==imageTools.field?current:(Math.abs(current.x-x)<.5&&Math.abs(current.y-y)<.5&&current.placement===placement&&Math.abs((current.arrowX??0)-arrowX)<.5&&Math.abs((current.maxHeight??0)-maxHeight)<.5?current:{...current,x,y,placement,arrowX,maxHeight}));
+      setImageTools(current=>!current||current.itemId!==imageTools.itemId||current.field!==imageTools.field?current:(Math.abs(current.x-x)<.5&&Math.abs(current.y-y)<.5&¤t.placement===placement&&Math.abs((current.arrowX??0)-arrowX)<.5&&Math.abs((current.maxHeight??0)-maxHeight)<.5?current:{...current,x,y,placement,arrowX,maxHeight}));
     };
     const schedule=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(reposition)};
     schedule();
@@ -71,6 +81,7 @@ export default function Home(){
     window.addEventListener("resize",schedule);window.visualViewport?.addEventListener("resize",schedule);
     return()=>{cancelAnimationFrame(frame);observer?.disconnect();window.removeEventListener("resize",schedule);window.visualViewport?.removeEventListener("resize",schedule)};
   },[imageTools?.itemId,imageTools?.field,imageTools?.showUrl,imageTools?.busy,imageTools?.error]);
+
   useLayoutEffect(()=>{
     const home=homeRef.current,phone=home?.closest<HTMLElement>(".phone");
     if(!home||!phone)return;
@@ -97,7 +108,9 @@ export default function Home(){
     window.addEventListener("pageshow",onViewportChange);window.addEventListener("resize",onViewportChange);window.addEventListener("orientationchange",onViewportChange);window.visualViewport?.addEventListener("resize",onViewportChange);window.visualViewport?.addEventListener("scroll",onViewportChange);document.addEventListener("visibilitychange",onVisibility);
     return()=>{stopped=true;cancelAnimationFrame(frame);window.removeEventListener("pageshow",onViewportChange);window.removeEventListener("resize",onViewportChange);window.removeEventListener("orientationchange",onViewportChange);window.visualViewport?.removeEventListener("resize",onViewportChange);window.visualViewport?.removeEventListener("scroll",onViewportChange);document.removeEventListener("visibilitychange",onVisibility)};
   },[]);
+
   useEffect(()=>()=>{const runtime=dragRuntimeRef.current;if(runtime?.timer)window.clearTimeout(runtime.timer);if(runtime?.raf)cancelAnimationFrame(runtime.raf);if(runtime?.edgeTimer)window.clearTimeout(runtime.edgeTimer);pressedAppRef.current?.classList.remove("desktop-app-pressed")},[]);
+
   useLayoutEffect(()=>{
     const before=flipRectsRef.current;if(!before)return;flipRectsRef.current=null;
     const reduce=window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;if(reduce)return;
@@ -136,6 +149,7 @@ export default function Home(){
   const releaseSwipeSuppression=()=>window.setTimeout(()=>{suppressOpen.current=false},0);
   const captureFlipRects=()=>{const rects=new Map<string,DOMRect>();homeRef.current?.querySelectorAll<HTMLElement>("[data-reorder-key]").forEach(element=>{const key=element.dataset.reorderKey;if(key)rects.set(key,element.getBoundingClientRect())});flipRectsRef.current=rects};
   const setDraft=(next:DesktopArrangement)=>{captureFlipRects();draftRef.current=next;setDraftArrangement(next)};
+
   const cacheGridMetrics=()=>{
     const grid=desktopRef.current;if(!grid)return null;
     const rect=grid.getBoundingClientRect(),style=getComputedStyle(grid),paddingLeft=parseFloat(style.paddingLeft)||0,paddingRight=parseFloat(style.paddingRight)||0,paddingTop=parseFloat(style.paddingTop)||0,paddingBottom=parseFloat(style.paddingBottom)||0,columnGap=parseFloat(style.columnGap)||0,rowGap=parseFloat(style.rowGap)||0;
@@ -145,6 +159,7 @@ export default function Home(){
       :Array.from({length:DESKTOP_ROWS},(_,row)=>{const cellHeight=(rect.height-paddingTop-paddingBottom-rowGap*(DESKTOP_ROWS-1))/DESKTOP_ROWS,top=paddingTop+row*(cellHeight+rowGap);return{top,bottom:top+cellHeight,center:top+cellHeight/2}});
     return{rect,paddingLeft,paddingTop,columnGap,rowBounds,cellWidth:(rect.width-paddingLeft-paddingRight-columnGap*(DESKTOP_COLUMNS-1))/DESKTOP_COLUMNS};
   };
+
   const clearEdge=(runtime:DragRuntime)=>{if(runtime.edgeTimer)window.clearTimeout(runtime.edgeTimer);runtime.edgeTimer=null;runtime.edgeDirection=0;homeRef.current?.classList.remove("drag-edge-left","drag-edge-right")};
   const recacheDragBounds=(runtime:DragRuntime)=>{runtime.grid=cacheGridMetrics();runtime.dockRect=dockRef.current?.getBoundingClientRect()??null;runtime.homeRect=homeRef.current?.getBoundingClientRect()??null};
   const dockTargetIndex=(runtime:DragRuntime,x:number)=>{
@@ -243,8 +258,35 @@ export default function Home(){
     dragRuntimeRef.current=runtime;addNativePressGuards();window.addEventListener("pointermove",windowDragMove,{capture:true,passive:false});window.addEventListener("pointerup",windowDragUp,true);window.addEventListener("pointercancel",windowDragCancel,true);document.addEventListener("visibilitychange",visibilityCancel);
     if(editing)activateDrag(runtime);else runtime.timer=window.setTimeout(()=>activateDrag(runtime),450);
   };
+
+  // 方案一：底部 .desktop-footer-stack 垂直拖动并记忆偏移
+  const footerPointerDown=(event:React.PointerEvent<HTMLDivElement>)=>{
+    if(quickEditing||dragRuntimeRef.current?.active)return;
+    if((event.target as HTMLElement).closest(".dock-app, .page-dots button"))return;
+    event.stopPropagation();
+    clearHold();
+    try{event.currentTarget.setPointerCapture(event.pointerId)}catch{/* optional */}
+    footerDragRef.current={pointerId:event.pointerId,startY:event.clientY,startOffset:dockOffsetRef.current,moved:false};
+  };
+  const footerPointerMove=(event:React.PointerEvent<HTMLDivElement>)=>{
+    const state=footerDragRef.current;if(!state||state.pointerId!==event.pointerId)return;
+    const dy=event.clientY-state.startY;
+    if(!state.moved&&Math.abs(dy)>=6){state.moved=true;suppressOpen.current=true}
+    if(!state.moved)return;
+    if(event.cancelable)event.preventDefault();
+    const next=clamp(state.startOffset+dy,DOCK_OFFSET_MIN,DOCK_OFFSET_MAX);
+    dockOffsetRef.current=next;
+    setDockOffsetY(next);
+  };
+  const footerPointerUp=(event:React.PointerEvent<HTMLDivElement>)=>{
+    const state=footerDragRef.current;if(!state||state.pointerId!==event.pointerId)return;
+    footerDragRef.current=null;
+    try{if(event.currentTarget.hasPointerCapture(event.pointerId))event.currentTarget.releasePointerCapture(event.pointerId)}catch{/* optional */}
+    if(state.moved){writeSavedDockOffset(dockOffsetRef.current);releaseSwipeSuppression()}
+  };
+
   const pageSwipePointerDown=(event:React.PointerEvent<HTMLDivElement>)=>{
-    pageSwipe.current=null;if(event.pointerType==="mouse"||event.isPrimary===false||editing||quickEditing||Boolean(dragRuntimeRef.current))return;
+    pageSwipe.current=null;if(event.pointerType==="mouse"||event.isPrimary===false||editing||quickEditing||Boolean(dragRuntimeRef.current)||Boolean(footerDragRef.current))return;
     pageSwipe.current={pointerId:event.pointerId,startX:event.clientX,startY:event.clientY,lastX:event.clientX,lastY:event.clientY,axis:"pending"};
   };
   const pageSwipePointerMove=(event:React.PointerEvent<HTMLDivElement>)=>{
@@ -280,7 +322,7 @@ export default function Home(){
   const applyImageUrl=()=>{const value=imageTools?.url.trim();if(!value){patchImageTools({error:"请输入图片 URL"});return}void saveImageSource({type:"url",value})};
   const switchPage=(index:number)=>{if(quickEditing||editing||dragRuntimeRef.current)return;setImageTools(null);setPage(index)};
   const homePointerDown=(event:React.PointerEvent<HTMLDivElement>)=>{
-    const target=event.target as HTMLElement;if(target.closest(".widget-image-tools")||target.closest(".widget-inline-text-input")||target.closest("[data-widget-image-trigger]")||target.closest(".desktop-edit-done"))return;
+    const target=event.target as HTMLElement;if(target.closest(".widget-image-tools")||target.closest(".widget-inline-text-input")||target.closest("[data-widget-image-trigger]")||target.closest(".desktop-edit-done")||target.closest(".desktop-footer-stack"))return;
     if(quickEditing){setImageTools(null);clearHold();return}if(editing&&!target.closest(".desktop-app")&&!target.closest(".dock-app")){finishEditing();return}beginHold();
   };
 
@@ -293,12 +335,12 @@ export default function Home(){
       const textEditor:TextEditorBindings={active:textEdit,start:(field,value)=>startTextEdit(item,field,value),change:value=>setTextEdit(current=>current?{...current,value,error:undefined}:current),commit:commitTextEdit,cancel:()=>setTextEdit(null)};
       return <WidgetItem key={item.id} item={item} assets={imageAssets} textEditor={textEditor} onHold={beginHold} onEnd={endHold} onImageEdit={(field,element)=>openImageTools(item,field,element)}/>;
     })}</div>
-    <div ref={footerRef} className="desktop-footer-stack">
+    <div ref={footerRef} className="desktop-footer-stack" style={{transform:`translate3d(0,${dockOffsetY}px,0)`,touchAction:"none"}} onPointerDown={footerPointerDown} onPointerMove={footerPointerMove} onPointerUp={footerPointerUp} onPointerCancel={footerPointerUp}>
       <div ref={dotsRef} className="page-dots">{Array.from({length:pages},(_,index)=><button key={index} disabled={quickEditing||editing} aria-label={"第 "+(index+1)+" 页"} className={index===page?"active":""} onClick={()=>switchPage(index)}/>)}</div>
       <div ref={dockRef} className={"dock cha-dock "+(dragTarget?.kind==="dock"?"dock-drop-active":"")}>{arrangement.dock.map((id,index)=>{const app=apps.get(id)!;return <DockApp key={id} id={id} name={app.name} icon={app.icon} source={appearance.iconSources[id]} assets={imageAssets} hidden={dragOverlay?.appId===id} target={dragTarget?.kind==="dock"&&dragTarget.index===index} onOpen={()=>openApp(app.path)} onPointerDown={event=>startAppPress({kind:"dock",appId:id,dockIndex:index},event.currentTarget,event)}/>})}</div>
     </div>
     {dragOverlay&&overlayApp&&<div ref={dragOverlayRef} className="desktop-drag-overlay" style={{width:dragOverlay.width||64,height:dragOverlay.height||76}} aria-hidden="true"><AppVisual app={overlayApp} source={appearance.iconSources[dragOverlay.appId]} assets={imageAssets} badge={overlayBadge}/></div>}
-    {imageTools&&<ImageTools toolbarRef={imageToolsRef} state={imageTools} onAlbum={()=>fileRef.current?.click()} onCamera={()=>cameraRef.current?.click()} onToggleUrl={()=>patchImageTools({showUrl:!imageTools.showUrl,error:undefined})} onUrlChange={url=>patchImageTools({url,error:undefined})} onApplyUrl={applyImageUrl} onRestore={()=>void saveImageSource(undefined)} onClose={()=>setImageTools(null)}/>} 
+    {imageTools&&<ImageTools toolbarRef={imageToolsRef} state={imageTools} onAlbum={()=>fileRef.current?.click()} onCamera={()=>cameraRef.current?.click()} onToggleUrl={()=>patchImageTools({showUrl:!imageTools.showUrl,error:undefined})} onUrlChange={url=>patchImageTools({url,error:undefined})} onApplyUrl={applyImageUrl} onRestore={()=>void saveImageSource(undefined)} onClose={()=>setImageTools(null)}/>}
     <input hidden ref={fileRef} type="file" accept="image/*" onChange={event=>{const file=event.currentTarget.files?.[0];event.currentTarget.value="";void chooseImage(file)}}/>
     <input hidden ref={cameraRef} type="file" accept="image/*" capture="environment" onChange={event=>{const file=event.currentTarget.files?.[0];event.currentTarget.value="";void chooseImage(file)}}/>
   </div>;
