@@ -1217,3 +1217,33 @@ function ImageTools({ toolbarRef, state, onAlbum, onCamera, onToggleUrl, onUrlCh
     </div>
   );
 }
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  min-height: 100vh;
+  min-height: -webkit-fill-available;
+}
+
+body {
+  overflow-x: hidden;
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+
+@media (max-width: 768px) {
+  .container {
+    width: 100% !important;
+    padding: 12px !important;
+  }
+  .bottom-wrap {
+    padding-bottom: calc(16px + env(safe-area-inset-bottom));
+  }
+}
+
