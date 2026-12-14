@@ -330,3 +330,8 @@ function ImageTools({toolbarRef,state,onAlbum,onCamera,onToggleUrl,onUrlChange,o
   const style={left:state.x,top:state.y,"--tool-arrow-x":`${state.arrowX??24}px`,"--tool-max-height":`${state.maxHeight??240}px`} as React.CSSProperties;
   return <div ref={toolbarRef} className={"widget-image-tools "+state.placement} style={style} role="toolbar" aria-label="组件图片工具" onPointerDown={stopPointer} onClick={event=>event.stopPropagation()}><i className="widget-image-tools-arrow" aria-hidden="true"/><div className="widget-image-tools-scroll"><div className="widget-image-tools-actions"><button disabled={state.busy} onClick={onAlbum}><Upload/><span>相册</span></button><button disabled={state.busy} onClick={onCamera}><Smartphone/><span>相机</span></button><button className={state.showUrl?"active":""} disabled={state.busy} onClick={onToggleUrl}><Link2/><span>URL</span></button><button disabled={state.busy} onClick={onRestore}><RotateCcw/><span>默认</span></button></div>{state.showUrl&&<div className="widget-image-url-row"><input autoFocus aria-label="组件图片 URL" value={state.url} placeholder="https://..." onChange={event=>onUrlChange(event.currentTarget.value)} onKeyDown={event=>{if(event.key==="Enter"){event.preventDefault();onApplyUrl()}else if(event.key==="Escape"){event.preventDefault();onClose()}}}/><button disabled={state.busy||!state.url.trim()} onClick={onApplyUrl}>应用</button></div>}{(state.busy||state.error)&&<small className={state.error?"error":""}>{state.error??"正在保存…"}</small>}</div></div>;
 }
+<style>
+  [class*="dock"] {
+    bottom: calc(120px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+</style>
