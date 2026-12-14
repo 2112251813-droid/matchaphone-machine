@@ -51,7 +51,7 @@ type DragRuntime = {
   pointerId: number; source: DragSource; element: HTMLElement; startX: number; startY: number; lastX: number; lastY: number;
   timer: number | null; active: boolean; raf: number | null; edgeTimer: number | null; edgeDirection: -1 | 0 | 1; edgeLatched: boolean;
   offsetX: number; offsetY: number; originRect: DOMRect; grid: GridMetrics | null; dockRect: DOMRect | null; homeRect: DOMRect | null;
-  origin: DesktopArrangement; preview: DesktopArrangement; target: DragTarget; baseAppearance: AppearanceSettings;
+  origin: DesktopArrangement; preview: DesktopArrangement; target: DragTarget; baseAppearance: AppearanceSettings
 };
 type TextEditorBindings = {
   active: TextEditState | null;
@@ -61,7 +61,16 @@ type TextEditorBindings = {
   cancel: () => void;
 };
 
-// ========== 新增：设备布局自适应 Hook ==========
+// 安全振动封装
+function safeVibrate(pattern: number | number[]) {
+  if (typeof navigator === "undefined" || !navigator.vibrate) return;
+  try {
+    navigator.vibrate(pattern);
+  } catch {
+    // 静默忽略浏览器拦截
+  }
+}
+
 function useDeviceLayout() {
   const [layout, setLayout] = useState({
     columns: 4,
@@ -93,8 +102,14 @@ function useDeviceLayout() {
         rows = 3;
         dockMaxCount = 5;
       }
-      // 读取系统安全区
-      const safeBottom = Number(getComputedStyle(document.documentElement).getPropertyValue("--safe-area-inset-bottom") || "0");
+      // 兜底读取安全区
+      let safeBottom = 0;
+      try {
+        const val = getComputedStyle(document.documentElement).getPropertyValue("--safe-area-inset-bottom");
+        safeBottom = Number(val || "0");
+      } catch {
+        safeBottom = 0;
+      }
 
       setLayout({
         columns,
@@ -203,15 +218,18 @@ export default function Home() {
       frame = requestAnimationFrame(reposition);
     };
     schedule();
-    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(schedule) : undefined;
-    observer?.observe(imageToolsRef.current);
+    let observer: ResizeObserver | undefined;
+    if (typeof ResizeObserver !== "undefined") {
+      observer = new ResizeObserver(schedule);
+      observer.observe(imageToolsRef.current);
+    }
     window.addEventListener("resize", schedule);
-    window.visualViewport?.addEventListener("resize", schedule);
+    if (window.visualViewport) window.visualViewport.addEventListener("resize", schedule);
     return () => {
       cancelAnimationFrame(frame);
       observer?.disconnect();
       window.removeEventListener("resize", schedule);
-      window.visualViewport?.removeEventListener("resize", schedule);
+      if (window.visualViewport) window.visualViewport.removeEventListener("resize", schedule);
     };
   }, [imageTools?.itemId, imageTools?.field, imageTools?.showUrl, imageTools?.busy, imageTools?.error]);
 
@@ -227,7 +245,7 @@ export default function Home() {
       if (Date.now() > deadline) return;
       const candidate = phone.classList.contains("pwa-home-recovery-candidate") && phone.classList.contains("native-mobile-viewport");
       const activeElement = document.activeElement as HTMLElement | null;
-      const keyboardFocused = Boolean(activeElement && (activeElement.matches("input, textarea, select") || activeElement.isContentEditable)) && document.documentElement.dataset.chachaKeyboardMode !== "none";
+      const keyboardFocused = Boolean(activeElement && (activeElement.matches("input, textarea, select") || activeElement.isContentEditable) && document.documentElement.dataset.chachaKeyboardMode !== "none");
       if (!candidate || document.visibilityState !== "visible" || keyboardFocused) {
         resetStability();
         frame = requestAnimationFrame(check);
@@ -279,8 +297,10 @@ export default function Home() {
     window.addEventListener("pageshow", onViewportChange);
     window.addEventListener("resize", onViewportChange);
     window.addEventListener("orientationchange", onViewportChange);
-    window.visualViewport?.addEventListener("resize", onViewportChange);
-    window.visualViewport?.addEventListener("scroll", onViewportChange);
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener("resize", onViewportChange);
+      window.visualViewport.addEventListener("scroll", onViewportChange);
+    }
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       stopped = true;
@@ -288,8 +308,10 @@ export default function Home() {
       window.removeEventListener("pageshow", onViewportChange);
       window.removeEventListener("resize", onViewportChange);
       window.removeEventListener("orientationchange", onViewportChange);
-      window.visualViewport?.removeEventListener("resize", onViewportChange);
-      window.visualViewport?.removeEventListener("scroll", onViewportChange);
+      if (window.visualViewport) {
+        window.visualViewport.removeEventListener("resize", onViewportChange);
+        window.visualViewport.removeEventListener("scroll", onViewportChange);
+      }
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [deviceLayout.safeBottom]);
@@ -361,7 +383,7 @@ export default function Home() {
       setImageTools(null);
       setTextEdit(null);
       setEditing(true);
-      try { navigator.vibrate?.(8) } catch { /* optional */ }
+      safeVibrate(8);
     }, 450);
   };
   const endHold = () => clearHold();
@@ -380,7 +402,6 @@ export default function Home() {
     setDraftArrangement(next);
   };
 
-  // 【改造】动态缓存网格，使用 deviceLayout 行列，不再硬编码
   const cacheGridMetrics = () => {
     const grid = desktopRef.current;
     if (!grid) return null;
@@ -454,7 +475,6 @@ export default function Home() {
   const handleEdgePaging = (runtime: DragRuntime, x: number) => {
     const rect = runtime.homeRect;
     if (!rect) return;
-    // 比例阈值，适配不同屏幕
     const edgePx = rect.width * deviceLayout.edgeSwipeThreshold;
     const direction: -1 | 0 | 1 = x <= rect.left + edgePx ? -1 : x >= rect.right - edgePx ? 1 : 0;
     const canMove = direction < 0 ? pageRef.current > 0 : direction > 0 ? pageRef.current < MAX_DESKTOP_PAGES - 1 : false;
@@ -654,7 +674,7 @@ export default function Home() {
     setDragPageCount(Math.max(basePages, pageRef.current + 1));
     setDragOverlay({ appId: runtime.source.appId, width: runtime.originRect.width, height: runtime.originRect.height });
     suppressOpen.current = true;
-    try { navigator.vibrate?.(10) } catch { /* optional */ }
+    safeVibrate(10);
     requestAnimationFrame(() => scheduleDragFrame(runtime));
   };
   const startAppPress = (source: DragSource, element: HTMLElement, event: React.PointerEvent) => {
@@ -914,336 +934,4 @@ export default function Home() {
             />
           ))}
         </div>
-        <div ref={dockRef} className={"dock cha-dock " + (dragTarget?.kind === "dock" ? "dock-drop-active" : "")}>
-          {arrangement.dock.map((id, index) => {
-            const app = apps.get(id)!;
-            return (
-              <DockApp
-                key={id}
-                id={id}
-                name={app.name}
-                icon={app.icon}
-                source={appearance.iconSources[id]}
-                assets={imageAssets}
-                hidden={dragOverlay?.appId === id}
-                target={dragTarget?.kind === "dock" && dragTarget.index === index}
-                onOpen={() => openApp(app.path)}
-                onPointerDown={event => startAppPress({ kind: "dock", appId: id, dockIndex: index }, event.currentTarget, event)}
-              />
-            );
-          })}
-        </div>
-      </div>
-      {dragOverlay && overlayApp && (
-        <div
-          ref={dragOverlayRef}
-          className="desktop-drag-overlay"
-          style={{ width: dragOverlay.width || 64, height: dragOverlay.height || 76 }}
-          aria-hidden="true"
-        >
-          <AppVisual app={overlayApp} source={appearance.iconSources[dragOverlay.appId]} assets={imageAssets} badge={overlayBadge} />
-        </div>
-      )}
-      {imageTools && (
-        <ImageTools
-          toolbarRef={imageToolsRef}
-          state={imageTools}
-          onAlbum={() => fileRef.current?.click()}
-          onCamera={() => cameraRef.current?.click()}
-          onToggleUrl={() => patchImageTools({ showUrl: !imageTools.showUrl, error: undefined })}
-          onUrlChange={url => patchImageTools({ url, error: undefined })}
-          onApplyUrl={applyImageUrl}
-          onRestore={() => void saveImageSource(undefined)}
-          onClose={() => setImageTools(null)}
-        />
-      )}
-      <input hidden ref={fileRef} type="file" accept="image/*" onChange={event => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; void chooseImage(file); }} />
-      <input hidden ref={cameraRef} type="file" accept="image/*" capture="environment" onChange={event => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; void chooseImage(file); }} />
-    </div>
-  );
-}
-
-function AppVisual({ app, source, assets, badge = 0 }: { app: (typeof DESKTOP_APPS)[number]; source?: AppearanceSource; assets: ImageAsset[]; badge?: number }) {
-  const Icon = app.icon;
-  const src = sourceUrl(source, assets);
-  return (
-    <>
-      {src ? <img src={src} alt="" /> : <span><Icon />{badge > 0 && <i>{Math.min(99, badge)}</i>}</span>}
-      <b>{app.name}</b>
-    </>
-  );
-}
-function AppItem({ item, app, assets, source, badge, editing, hidden, onOpen, onPointerDown }: {
-  item: DesktopItem;
-  app: (typeof DESKTOP_APPS)[number];
-  assets: ImageAsset[];
-  source?: AppearanceSource;
-  badge: number;
-  editing: boolean;
-  hidden: boolean;
-  onOpen: () => void;
-  onPointerDown: (event: React.PointerEvent<HTMLButtonElement>) => void;
-}) {
-  const visual = mobileHomeVisualGridPlacement(item.y, item.h);
-  const style = { "--x": item.x, "--y": item.y, "--w": item.w, "--h": item.h, "--pwa-row-start": visual.start, "--pwa-row-end": visual.end } as React.CSSProperties;
-  return (
-    <button
-      className={"desktop-item desktop-app " + (hidden ? "drag-source-hidden" : "")}
-      style={style}
-      aria-grabbed={hidden}
-      data-editing={editing || undefined}
-      data-reorder-key={item.appId}
-      data-app-id={item.appId}
-      onContextMenu={event => event.preventDefault()}
-      onPointerDown={onPointerDown}
-      onClick={onOpen}
-    >
-      <AppVisual app={app} source={source} assets={assets} badge={badge} />
-    </button>
-  );
-}
-function DockApp({ id, name, icon: Icon, source, assets, hidden, target, onOpen, onPointerDown }: {
-  id: DesktopAppId;
-  name: string;
-  icon: (typeof DESKTOP_APPS)[number]["icon"];
-  source?: AppearanceSource;
-  assets: ImageAsset[];
-  hidden: boolean;
-  target: boolean;
-  onOpen: () => void;
-  onPointerDown: (event: React.PointerEvent<HTMLButtonElement>) => void;
-}) {
-  const src = sourceUrl(source, assets);
-  return (
-    <button
-      className={"dock-app " + (hidden ? "drag-source-hidden " : "") + (target ? "dock-drop-target" : "")}
-      aria-label={name}
-      data-reorder-key={id}
-      data-app-id={id}
-      onContextMenu={event => event.preventDefault()}
-      onPointerDown={onPointerDown}
-      onClick={onOpen}
-    >
-      {src ? <img src={src} alt="" /> : <span><Icon /></span>}
-      <small>{name}</small>
-    </button>
-  );
-}
-function WidgetItem({ item, assets, textEditor, onHold, onEnd, onImageEdit }: {
-  item: DesktopItem;
-  assets: ImageAsset[];
-  textEditor: TextEditorBindings;
-  onHold: () => void;
-  onEnd: () => void;
-  onImageEdit: (field: WidgetEditField, element: HTMLElement) => void;
-}) {
-  const visual = mobileHomeVisualGridPlacement(item.y, item.h);
-  const style = { "--x": item.x, "--y": item.y, "--w": item.w, "--h": item.h, "--pwa-row-start": visual.start, "--pwa-row-end": visual.end } as React.CSSProperties;
-  return (
-    <div
-      className={"desktop-item desktop-widget widget-" + item.widgetType}
-      style={style}
-      onPointerDown={event => { event.stopPropagation(); onHold(); }}
-      onPointerUp={onEnd}
-      onPointerCancel={onEnd}
-    >
-      {item.widgetType === "hero-profile" ? (
-        <HeroWidget itemId={item.id} data={normalizeHeroData(item.hero)} assets={assets} editor={textEditor} onImageEdit={onImageEdit} />
-      ) : item.widgetType === "profile-status" ? (
-        <ProfileStatusWidget item={item} assets={assets} editor={textEditor} onImageEdit={onImageEdit} />
-      ) : item.widgetType === "compliment-bubble" ? (
-        <ComplimentBubbleWidget item={item} editor={textEditor} />
-      ) : (
-        <div className="widget-placeholder"><ImagePlus /><span>图片组件</span></div>
-      )}
-      {textEditor.active?.itemId === item.id && textEditor.active.error && <span className="widget-inline-edit-error">{textEditor.active.error}</span>}
-    </div>
-  );
-}
-function ImageButton({ source, assets, className, field, onEdit }: {
-  source?: AppearanceSource;
-  assets: ImageAsset[];
-  className: string;
-  field: WidgetEditField;
-  onEdit: (field: WidgetEditField, element: HTMLElement) => void;
-}) {
-  const src = sourceUrl(source, assets);
-  return (
-    <button
-      className={className}
-      data-widget-image-trigger="true"
-      aria-label="编辑组件图片"
-      onPointerDown={stopPointer}
-      onClick={event => { event.stopPropagation(); onEdit(field, event.currentTarget); }}
-    >
-      {src ? <img src={src} alt="" /> : <ImagePlus />}
-    </button>
-  );
-}
-function EditableText({ itemId, field, value, className, editor, multiline = false, children }: {
-  itemId: string;
-  field: WidgetEditField;
-  value: string;
-  className: string;
-  editor: TextEditorBindings;
-  multiline?: boolean;
-  children?: React.ReactNode;
-}) {
-  const active = editor.active?.itemId === itemId && editor.active.field === field ? editor.active : null;
-  if (!active) return (
-    <button className={className} onPointerDown={stopPointer} onClick={event => { event.stopPropagation(); editor.start(field, value); }}>
-      {children ?? value}
-    </button>
-  );
-  const common = {
-    className: className + " widget-inline-text-input",
-    autoFocus: true,
-    maxLength: 80,
-    value: active.value,
-    disabled: active.saving,
-    onPointerDown: stopPointer,
-    onClick: (event: React.MouseEvent) => event.stopPropagation(),
-    onFocus: (event: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => event.currentTarget.select(),
-    onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => editor.change(event.currentTarget.value),
-    onBlur: () => void editor.commit(),
-    onKeyDown: (event: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-      if (event.key === "Escape") { event.preventDefault(); editor.cancel(); }
-      else if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); }
-    }
-  };
-  return multiline ? <textarea {...common} rows={2} aria-label="组件文字输入" /> : <input {...common} type="text" aria-label="组件文字输入" />;
-}
-function HeroWidget({ itemId, data, assets, editor, onImageEdit }: {
-  itemId: string;
-  data: HeroWidgetData;
-  assets: ImageAsset[];
-  editor: TextEditorBindings;
-  onImageEdit: (field: WidgetEditField, element: HTMLElement) => void;
-}) {
-  return (
-    <div className="hero-collage-widget">
-      <ImageButton source={data.topBackground} assets={assets} className="hero-collage-bg" field="topBackground" onEdit={onImageEdit} />
-      <ImageButton source={data.sideImage} assets={assets} className="hero-collage-side" field="sideImage" onEdit={onImageEdit} />
-      <EditableText itemId={itemId} field="pillText" value={data.pillText} className="hero-collage-pill" editor={editor} />
-      <div className="hero-collage-strip">
-        <ImageButton source={data.bottomImageOne} assets={assets} className="hero-collage-thumb" field="bottomImageOne" onEdit={onImageEdit} />
-        <ImageButton source={data.bottomImageTwo} assets={assets} className="hero-collage-thumb" field="bottomImageTwo" onEdit={onImageEdit} />
-        <ImageButton source={data.bottomImageThree} assets={assets} className="hero-collage-thumb" field="bottomImageThree" onEdit={onImageEdit} />
-      </div>
-    </div>
-  );
-}
-function ProfileStatusWidget({ item, assets, editor, onImageEdit }: {
-  item: DesktopItem;
-  assets: ImageAsset[];
-  editor: TextEditorBindings;
-  onImageEdit: (field: WidgetEditField, element: HTMLElement) => void;
-}) {
-  const data = normalizeProfileStatusData(item.profileStatus);
-  const src = sourceUrl(data.image, assets);
-  return (
-    <div className="profile-status-widget">
-      <span className="profile-status-back" aria-hidden="true">‹ 返回</span>
-      <span className="profile-status-menu" aria-hidden="true"><i/><i/><i/></span>
-      <div className="profile-status-avatar-wrap">
-        <button
-          className="profile-status-avatar"
-          data-widget-image-trigger="true"
-          aria-label="编辑头像图片"
-          onPointerDown={stopPointer}
-          onClick={event => { event.stopPropagation(); onImageEdit("profileStatus.image", event.currentTarget); }}
-        >
-          {src ? <img src={src} alt="用户头像" /> : <ImagePlus />}
-        </button>
-        <span className="profile-status-chat-badge" aria-hidden="true"><i/></span>
-      </div>
-      <EditableText itemId={item.id} field="profileStatus.captionText" value={data.captionText} className="profile-status-caption" editor={editor} />
-      <EditableText itemId={item.id} field="profileStatus.typingText" value={data.typingText} className="profile-status-typing" editor={editor}>
-        <i/><span>{data.typingText}</span>
-      </EditableText>
-    </div>
-  );
-}
-function ComplimentBubbleWidget({ item, editor }: { item: DesktopItem; editor: TextEditorBindings }) {
-  const data = normalizeComplimentBubbleData(item.complimentBubble);
-  return (
-    <div className="compliment-bubble-widget">
-      <EditableText itemId={item.id} field="complimentBubble.text" value={data.text} className="compliment-main-bubble" editor={editor} multiline>
-        <span>{data.text}</span>
-      </EditableText>
-      <span className="compliment-heart" aria-hidden="true">?</span>
-      <span className="compliment-typing-bubble" aria-hidden="true"><i/><i/><i/></span>
-    </div>
-  );
-}
-function ImageTools({ toolbarRef, state, onAlbum, onCamera, onToggleUrl, onUrlChange, onApplyUrl, onRestore, onClose }: {
-  toolbarRef: React.RefObject<HTMLDivElement | null>;
-  state: ImageToolState;
-  onAlbum: () => void;
-  onCamera: () => void;
-  onToggleUrl: () => void;
-  onUrlChange: (value: string) => void;
-  onApplyUrl: () => void;
-  onRestore: () => void;
-  onClose: () => void;
-}) {
-  const style = { left: state.x, top: state.y, "--tool-arrow-x": `${state.arrowX ?? 24}px`, "--tool-max-height": `${state.maxHeight ?? 240}px` } as React.CSSProperties;
-  return (
-    <div
-      ref={toolbarRef}
-      className={"widget-image-tools " + state.placement}
-      style={style}
-      role="toolbar"
-      aria-label="组件图片工具"
-      onPointerDown={stopPointer}
-      onClick={event => event.stopPropagation()}
-    >
-      <i className="widget-image-tools-arrow" aria-hidden="true" />
-      <div className="widget-image-tools-scroll">
-        <div className="widget-image-tools-actions">
-          <button disabled={state.busy} onClick={onAlbum}><Upload/><span>相册</span></button>
-          <button disabled={state.busy} onClick={onCamera}><Smartphone/><span>相机</span></button>
-          <button className={state.showUrl ? "active" : ""} disabled={state.busy} onClick={onToggleUrl}><Link2/><span>URL</span></button>
-          <button disabled={state.busy} onClick={onRestore}><RotateCcw/><span>默认</span></button>
-        </div>
-        {state.showUrl && (
-          <div className="widget-image-url-row">
-            <input autoFocus aria-label="组件图片 URL" value={state.url} placeholder="https://..." onChange={event => onUrlChange(event.currentTarget.value)} onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); onApplyUrl(); } else if (event.key === "Escape") { event.preventDefault(); onClose(); } }} />
-            <button disabled={state.busy || !state.url.trim()} onClick={onApplyUrl}>应用</button>
-          </div>
-        )}
-        {(state.busy || state.error) && <small className={state.error ? "error" : ""}>{state.error ?? "正在保存…"}</small>}
-      </div>
-    </div>
-  );
-}
-* {
-  box-sizing: border-box;
-  -webkit-tap-highlight-color: transparent;
-}
-
-html, body {
-  margin: 0;
-  padding: 0;
-  min-height: 100vh;
-  min-height: -webkit-fill-available;
-}
-
-body {
-  overflow-x: hidden;
-  padding-top: env(safe-area-inset-top);
-  padding-bottom: env(safe-area-inset-bottom);
-  padding-left: env(safe-area-inset-left);
-  padding-right: env(safe-area-inset-right);
-}
-
-@media (max-width: 768px) {
-  .container {
-    width: 100% !important;
-    padding: 12px !important;
-  }
-  .bottom-wrap {
-    padding-bottom: calc(16px + env(safe-area-inset-bottom));
-  }
-}
-
+        <div ref={dockRef} className={"dock cha-dock " + (dragTarget?.kind === "dock" ? "dock
